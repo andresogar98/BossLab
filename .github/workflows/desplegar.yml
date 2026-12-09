@@ -1,0 +1,83 @@
+name: Desplegar BossLab en Amplify
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: "Publicar esta revisión de main en el entorno preview de Amplify"
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: bosslab-amplify-preview
+  cancel-in-progress: false
+
+jobs:
+  compilar:
+    if: github.ref == 'refs/heads/main' && inputs.confirmar
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Obtener el commit solicitado
+        shell: bash
+        run: |
+          set -euo pipefail
+          # BossLab usa objetos SHA-256. Conserva el formato al inicializar Git.
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bosslab-preview
+          path: |
+            dist/
+            amplify.jsonc
+          retention-days: 2
+          if-no-files-found: error
+
+  desplegar:
+    needs: compilar
+    runs-on: ubuntu-24.04
+    environment: amplify-preview
+    permissions:
+      actions: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DEPLOY_ROLE: ${{ vars.AWS_ROLE_ARN }}
+    steps:
+      - name: Verificar configuración
+        run: |
+          test -n "$AWS_REGION" && test -n "$DEPLOY_ROLE" || { echo "Configura AWS_REGION y AWS_ROLE_ARN en amplify-preview."; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: bosslab-preview
+          path: release
+      - name: Preparar CLI de Amplify Gen 3
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.43.5.zip --output awscliv2.zip
+          unzip -q awscliv2.zip
+          ./aws/install --install-dir "$RUNNER_TEMP/aws-cli" --bin-dir "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Publicar artefacto verificado
+        working-directory: release
+        run: |
+          test -f dist/index.html
+          aws amplifygen3 deploy --app bosslab --env preview --prebuilt dist

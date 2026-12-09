@@ -18,6 +18,7 @@
 !/vite.config.ts
 !/index.html
 !/amplify.yml
+!/amplify.jsonc
 
 # Código, recursos y configuración de las tres áreas del producto.
 !/areas/
@@ -36,6 +37,8 @@
 !/areas/*/vite.config.ts
 !/areas/*/index.html
 !/areas/*/README.md
+!/areas/motor/tests/
+!/areas/motor/tests/repeticion.test.mjs
 
 # Backend desplegable de Amplify y documentación pública.
 !/amplify/
@@ -49,6 +52,9 @@
 # Exclusiones finales: se aplican también dentro de rutas habilitadas.
 .*
 !/.gitignore
+!/.github/
+!/.github/workflows/
+!/.github/workflows/desplegar.yml
 AGENTS.md
 CONTEXT.md
 CLAUDE.md
